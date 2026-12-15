@@ -181,4 +181,4 @@ with st.expander("Outfit guide (feels-like temperature)"):
     ))
 
 st.caption("Data: Open-Meteo.com (free for non-commercial use). "
-           "Suggestions are a simple guide; check the sky before you go!")Fix weather loadingFix weather loading
+           "Suggestions are a simple guide; check the sky before you go!")
