@@ -4,6 +4,8 @@ forecast (Open API, no key needed) and suggests an outfit, plus an umbrella,
 wind and sun check.
 Arts and Advanced Big Data | Open API Web Service
 """
+import time
+
 import pandas as pd
 import requests
 import streamlit as st
@@ -55,26 +57,35 @@ st.caption("Arts and Advanced Big Data · Open API Web Service · Open-Meteo For
 # ---------------- Open API call ----------------
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_forecast(lat: float, lon: float) -> pd.DataFrame:
-    response = requests.get(
-        FORECAST_URL,
-        params={
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": "temperature_2m,apparent_temperature,precipitation_probability,"
-                      "wind_speed_10m,uv_index",
-            "forecast_days": 2,
-            "timezone": "auto",
-        },
-        timeout=15,
-    )
-    response.raise_for_status()
-    h = response.json()["hourly"]
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": "temperature_2m,apparent_temperature,precipitation_probability,"
+                  "wind_speed_10m,uv_index",
+        "forecast_days": 2,
+        "timezone": "Asia/Seoul" if lon > 120 else "auto",
+    }
+    last_error = None
+    for _ in range(3):                                # retry a couple of times
+        try:
+            response = requests.get(FORECAST_URL, params=params, timeout=20)
+            if response.status_code != 200:
+                reason = response.json().get("reason", "") if response.headers.get(
+                    "content-type", "").startswith("application/json") else ""
+                raise RuntimeError(f"HTTP {response.status_code} {reason}".strip())
+            h = response.json()["hourly"]
+            break
+        except Exception as error:                    # network problem, bad reply, etc.
+            last_error = error
+            time.sleep(1.5)
+    else:
+        raise RuntimeError(str(last_error))
     df = pd.DataFrame({
         "Temperature (°C)": h["temperature_2m"],
         "Feels like (°C)": h["apparent_temperature"],
-        "Rain chance (%)": h["precipitation_probability"],
+        "Rain chance (%)": h.get("precipitation_probability") or [0] * len(h["time"]),
         "Wind (km/h)": h["wind_speed_10m"],
-        "UV index": h["uv_index"],
+        "UV index": h.get("uv_index") or [0] * len(h["time"]),
     }, index=pd.to_datetime(h["time"]))
     df.index.name = "Time"
     return df
@@ -96,8 +107,9 @@ start, end = st.slider("When will you be outside?", 0, 23, (9, 21), format="%d:0
 try:
     with st.spinner("Checking the forecast..."):
         forecast = get_forecast(*CITIES[city])
-except (requests.RequestException, KeyError, ValueError):
-    st.error("The weather service is temporarily unavailable. Please try again in a moment.")
+except Exception as error:
+    st.error("The weather service is temporarily unavailable. Please refresh the page in a moment.")
+    st.caption(f"Details: {error}")
     st.stop()
 
 dates = sorted(set(forecast.index.date))
@@ -169,4 +181,4 @@ with st.expander("Outfit guide (feels-like temperature)"):
     ))
 
 st.caption("Data: Open-Meteo.com (free for non-commercial use). "
-           "Suggestions are a simple guide; check the sky before you go!")
+           "Suggestions are a simple guide; check the sky before you go!")Fix weather loadingFix weather loading
